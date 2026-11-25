@@ -31,7 +31,7 @@ def create_app(config_object=Config):
     @app.cli.command("seed")
     def seed_command():
         """Add a demo user and a sample trip."""
-        from server.seed import seed
+        from seed import seed
 
         seed()
 
