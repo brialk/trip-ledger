@@ -4,7 +4,7 @@ import { useLoad } from "../hooks.js";
 import { formatDay, titleCase } from "../utils.js";
 import ConfirmButton from "./ConfirmButton.jsx";
 import ItemForm from "./ItemForm.jsx";
-import { ComingSoon, Empty, ErrorMessage, Loading } from "./StatusMessage.jsx";
+import { Empty, ErrorMessage, Loading } from "./StatusMessage.jsx";
 
 export default function ItineraryTab({ trip }) {
   const base = `/trips/${trip.id}/items`;
@@ -12,6 +12,7 @@ export default function ItineraryTab({ trip }) {
   const [adding, setAdding] = useState(false);
   const [editingId, setEditingId] = useState(null);
   const [actionError, setActionError] = useState("");
+  const [dragId, setDragId] = useState(null); // the item being dragged
 
   async function run(fn) {
     setActionError("");
@@ -21,6 +22,30 @@ export default function ItineraryTab({ trip }) {
     } catch (err) {
       setActionError(err.message);
     }
+  }
+
+  // Save a new order for ONE day (the server needs every item id from that day)
+  function saveOrder(dayItems) {
+    run(() => api.put(`${base}/order`, { item_ids: dayItems.map((i) => i.id) }));
+  }
+
+  function move(dayItems, from, to) {
+    if (to < 0 || to >= dayItems.length || from === to) return;
+    const next = [...dayItems];
+    const [moved] = next.splice(from, 1);
+    next.splice(to, 0, moved);
+    saveOrder(next);
+  }
+
+  // Earliest time first; items without a time go last
+  function sortByTime(dayItems) {
+    const sorted = [...dayItems].sort((a, b) => {
+      if (!a.start_time && !b.start_time) return 0;
+      if (!a.start_time) return 1;
+      if (!b.start_time) return -1;
+      return a.start_time.localeCompare(b.start_time);
+    });
+    saveOrder(sorted);
   }
 
   // Group the (already sorted) items by day
@@ -36,7 +61,7 @@ export default function ItineraryTab({ trip }) {
       <div className="row between">
         <h2>Itinerary</h2>
         <div className="row">
-          <ComingSoon>Drag to reorder</ComingSoon>
+          <span className="muted small-text">Drag <span aria-hidden="true">⠿</span> or use the arrows to reorder a day</span>
           {!adding && <button className="btn small primary" onClick={() => setAdding(true)}>+ Add activity</button>}
         </div>
       </div>
@@ -52,13 +77,40 @@ export default function ItineraryTab({ trip }) {
 
       {days.map((day) => (
         <div key={day.date} className="day">
-          <h3>{formatDay(day.date)}</h3>
-          {day.items.map((item) =>
+          <div className="row between">
+            <h3>{formatDay(day.date)}</h3>
+            {day.items.length > 1 && (
+              <button className="btn small" onClick={() => sortByTime(day.items)}>Sort by time</button>
+            )}
+          </div>
+          {day.items.map((item, index) =>
             editingId === item.id ? (
               <ItemForm key={item.id} trip={trip} initial={item} onCancel={() => setEditingId(null)}
                 onSubmit={async (f) => { await api.patch(`${base}/${item.id}`, f); setEditingId(null); reload(); }} />
             ) : (
-              <div key={item.id} className="card item">
+              <div
+                key={item.id}
+                className={`card item${dragId === item.id ? " dragging" : ""}`}
+                data-testid="itinerary-item"
+                draggable
+                onDragStart={(e) => {
+                  setDragId(item.id);
+                  e.dataTransfer.effectAllowed = "move";
+                  e.dataTransfer.setData("text/plain", String(item.id));
+                }}
+                onDragEnd={() => setDragId(null)}
+                onDragOver={(e) => {
+                  // only allow dropping on items from the SAME day
+                  if (day.items.some((i) => i.id === dragId)) e.preventDefault();
+                }}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  const from = day.items.findIndex((i) => i.id === dragId);
+                  setDragId(null);
+                  if (from >= 0) move(day.items, from, index);
+                }}
+              >
+                <span className="grip" aria-hidden="true" title="Drag to reorder">⠿</span>
                 <div className="item-main">
                   <strong>{item.start_time && <span className="time">{item.start_time}</span>}{item.title}</strong>
                   <div className="muted small-text">
@@ -68,6 +120,10 @@ export default function ItineraryTab({ trip }) {
                   </div>
                 </div>
                 <div className="row">
+                  <button className="btn small" aria-label={`Move ${item.title} up`} disabled={index === 0}
+                    onClick={() => move(day.items, index, index - 1)}>↑</button>
+                  <button className="btn small" aria-label={`Move ${item.title} down`} disabled={index === day.items.length - 1}
+                    onClick={() => move(day.items, index, index + 1)}>↓</button>
                   <label className="check small-text">
                     <input type="checkbox" checked={item.booked}
                       onChange={(e) => run(() => api.patch(`${base}/${item.id}`, { booked: e.target.checked }))} />

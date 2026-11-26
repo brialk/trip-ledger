@@ -20,11 +20,72 @@ def test_item_crud(auth_client, trip):
     assert auth_client.get(base).get_json() == []
 
 
-def test_items_sorted_by_date_then_time(auth_client, trip):
+def test_items_are_grouped_by_date_and_new_ones_go_last_in_their_day(auth_client, trip):
     base = f"/api/trips/{trip['id']}/items"
     for d, t, name in [("2027-05-03", "08:00", "c"), ("2027-05-02", "15:00", "b"), ("2027-05-02", "09:00", "a")]:
         auth_client.post(base, json={**ITEM, "item_date": d, "start_time": t, "title": name})
-    assert [i["title"] for i in auth_client.get(base).get_json()] == ["a", "b", "c"]
+    got = auth_client.get(base).get_json()
+    assert [i["title"] for i in got] == ["b", "a", "c"]          # days in order, newest-added last per day
+    assert [i["position"] for i in got] == [0, 1, 0]
+
+
+def _day_ids(client, trip_id, day):
+    items = client.get(f"/api/trips/{trip_id}/items").get_json()
+    return [i["id"] for i in items if i["item_date"] == day], items
+
+
+def test_reorder_a_day(auth_client, trip):
+    tid = trip["id"]
+    base = f"/api/trips/{tid}/items"
+    for name in ["a", "b", "c"]:
+        auth_client.post(base, json={**ITEM, "title": name})
+    auth_client.post(base, json={**ITEM, "title": "other-day", "item_date": "2027-05-03"})
+    ids, _ = _day_ids(auth_client, tid, "2027-05-02")
+
+    res = auth_client.put(f"{base}/order", json={"item_ids": [ids[2], ids[0], ids[1]]})
+    assert res.status_code == 200
+    assert [i["title"] for i in res.get_json()] == ["c", "a", "b", "other-day"]
+    # it sticks
+    assert [i["title"] for i in auth_client.get(base).get_json()] == ["c", "a", "b", "other-day"]
+
+
+def test_reorder_validation(auth_client, trip):
+    tid = trip["id"]
+    base = f"/api/trips/{tid}/items"
+    a = auth_client.post(base, json={**ITEM, "title": "a"}).get_json()["id"]
+    b = auth_client.post(base, json={**ITEM, "title": "b"}).get_json()["id"]
+    d = auth_client.post(base, json={**ITEM, "title": "d", "item_date": "2027-05-03"}).get_json()["id"]
+    for bad in [{}, {"item_ids": []}, {"item_ids": "1,2"}, {"item_ids": [a, a]}, {"item_ids": [a, "b"]},
+                {"item_ids": [True]}, {"item_ids": [a]}, {"item_ids": [a, d]}, {"item_ids": [a, b, d]}]:
+        assert auth_client.put(f"{base}/order", json=bad).status_code == 422, bad
+    assert auth_client.put(f"{base}/order", json={"item_ids": [a, b, 99999]}).status_code == 404
+
+
+def test_reorder_is_protected(client, auth_client, other_client, trip):
+    tid = trip["id"]
+    base = f"/api/trips/{tid}/items"
+    a = auth_client.post(base, json={**ITEM, "title": "a"}).get_json()["id"]
+    b = auth_client.post(base, json={**ITEM, "title": "b"}).get_json()["id"]
+    assert other_client.put(f"{base}/order", json={"item_ids": [b, a]}).status_code == 404
+    assert client.application.test_client().put(f"{base}/order", json={"item_ids": [b, a]}).status_code == 401
+    # an item from ANOTHER of my trips can't be slipped into this trip's order
+    from conftest import TRIP
+    t2 = auth_client.post("/api/trips", json=TRIP).get_json()["id"]
+    foreign = auth_client.post(f"/api/trips/{t2}/items", json=ITEM).get_json()["id"]
+    assert auth_client.put(f"{base}/order", json={"item_ids": [a, b, foreign]}).status_code == 404
+
+
+def test_moving_an_item_to_another_day_puts_it_last_there(auth_client, trip):
+    tid = trip["id"]
+    base = f"/api/trips/{tid}/items"
+    auth_client.post(base, json={**ITEM, "title": "x", "item_date": "2027-05-03"})
+    moving = auth_client.post(base, json={**ITEM, "title": "mover"}).get_json()["id"]
+    auth_client.patch(f"{base}/{moving}", json={"item_date": "2027-05-03"})
+    day3 = [i["title"] for i in auth_client.get(base).get_json() if i["item_date"] == "2027-05-03"]
+    assert day3 == ["x", "mover"]
+    # editing something else does not shuffle the order
+    auth_client.patch(f"{base}/{moving}", json={"title": "mover2"})
+    assert [i["title"] for i in auth_client.get(base).get_json()] == ["x", "mover2"]
 
 
 @pytest.mark.parametrize("change", [

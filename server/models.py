@@ -51,6 +51,8 @@ class Trip(db.Model):
     budget_cents = db.Column(db.Integer, nullable=False, default=0)
     currency = db.Column(db.String(3), nullable=False, default="USD")  # display label only
     notes = db.Column(db.String(500), nullable=False, default="")
+    # Random secret in a read-only share link. NULL means "not shared".
+    share_token = db.Column(db.String(32), unique=True, index=True, nullable=True)
     created_at = db.Column(db.DateTime, default=_now, nullable=False)
 
     user = db.relationship("User", back_populates="trips")
@@ -58,7 +60,7 @@ class Trip(db.Model):
         "ItineraryItem",
         back_populates="trip",
         cascade="all, delete-orphan",
-        order_by="ItineraryItem.item_date, ItineraryItem.start_time, ItineraryItem.id",
+        order_by="ItineraryItem.item_date, ItineraryItem.position, ItineraryItem.id",
     )
     expenses = db.relationship(
         "Expense",
@@ -82,6 +84,7 @@ class Trip(db.Model):
             "spent_cents": self.spent_cents,
             "currency": self.currency,
             "notes": self.notes,
+            "share_token": self.share_token,  # only ever sent to the trip's owner
         }
 
 
@@ -92,6 +95,8 @@ class ItineraryItem(db.Model):
     trip_id = db.Column(db.Integer, db.ForeignKey("trips.id"), nullable=False, index=True)
     item_date = db.Column(db.Date, nullable=False)
     start_time = db.Column(db.String(5), nullable=True)  # "14:30" or empty
+    # Order within one day (0 = first). The person can drag items to change it.
+    position = db.Column(db.Integer, nullable=False, default=0, server_default="0")
     title = db.Column(db.String(120), nullable=False)
     category = db.Column(db.String(20), nullable=False, default="other")
     location = db.Column(db.String(120), nullable=False, default="")
@@ -106,6 +111,7 @@ class ItineraryItem(db.Model):
             "trip_id": self.trip_id,
             "item_date": self.item_date.isoformat(),
             "start_time": self.start_time,
+            "position": self.position,
             "title": self.title,
             "category": self.category,
             "location": self.location,

@@ -19,9 +19,13 @@ class Config:
     SESSION_COOKIE_SAMESITE = "Lax"  # blocks most cross-site request tricks
     PERMANENT_SESSION_LIFETIME = timedelta(days=7)
     JSON_SORT_KEYS = False
+    CSRF_ENABLED = True
+    LOGIN_MAX_FAILURES = 5          # wrong passwords allowed...
+    LOGIN_WINDOW_SECONDS = 15 * 60  # ...inside this many seconds
 
 
 class TestConfig(Config):
     TESTING = True
+    CSRF_ENABLED = False  # most tests skip the token; test_csrf.py turns it back on
     SECRET_KEY = "test-secret"
     SQLALCHEMY_DATABASE_URI = "sqlite:///:memory:"

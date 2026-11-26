@@ -2,7 +2,9 @@ from flask import Flask
 from sqlalchemy.exc import IntegrityError
 
 from config import Config
+from csrf import check_csrf
 from extensions import bcrypt, db, migrate
+from rate_limit import LoginLimiter
 from routes.helpers import ValidationError, error
 
 
@@ -13,19 +15,24 @@ def create_app(config_object=Config):
     db.init_app(app)
     migrate.init_app(app, db)
     bcrypt.init_app(app)
+    app.extensions["login_limiter"] = LoginLimiter(
+        app.config["LOGIN_MAX_FAILURES"], app.config["LOGIN_WINDOW_SECONDS"]
+    )
 
     import models  # noqa: F401  (registers the tables)
     from routes.auth import auth_bp
     from routes.health import health_bp
     from routes.trip_details import details_bp
+    from routes.sharing import sharing_bp
     from routes.trips import trips_bp
 
     app.register_blueprint(health_bp, url_prefix="/api")
     app.register_blueprint(auth_bp, url_prefix="/api")
     app.register_blueprint(trips_bp, url_prefix="/api")
     app.register_blueprint(details_bp, url_prefix="/api")
+    app.register_blueprint(sharing_bp, url_prefix="/api")
 
-    # TODO(v2): add CSRF tokens. v1 relies on SameSite=Lax cookies only.
+    app.before_request(check_csrf)
     register_error_handlers(app)
 
     @app.cli.command("seed")

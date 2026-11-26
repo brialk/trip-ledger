@@ -4,7 +4,8 @@ import { api } from "../api.js";
 import BudgetTab from "../components/BudgetTab.jsx";
 import ConfirmButton from "../components/ConfirmButton.jsx";
 import ItineraryTab from "../components/ItineraryTab.jsx";
-import { ComingSoon, ErrorMessage, Loading } from "../components/StatusMessage.jsx";
+import { SharePanel, ShareButton } from "../components/ShareTrip.jsx";
+import { ErrorMessage, Loading } from "../components/StatusMessage.jsx";
 import TripForm from "../components/TripForm.jsx";
 import { useLoad } from "../hooks.js";
 import { formatDate } from "../utils.js";
@@ -15,6 +16,7 @@ export default function TripDetail() {
   const { data: trip, error, loading, reload } = useLoad(() => api.get(`/trips/${tripId}`), [tripId]);
   const [tab, setTab] = useState("itinerary");
   const [editing, setEditing] = useState(false);
+  const [sharingOpen, setSharingOpen] = useState(false);
   const [deleteError, setDeleteError] = useState("");
 
   if (loading && !trip) return <Loading />;
@@ -50,12 +52,13 @@ export default function TripDetail() {
             {trip.notes && <p>{trip.notes}</p>}
           </div>
           <div className="row">
-            <ComingSoon>Share trip</ComingSoon>
+            <ShareButton trip={trip} open={sharingOpen} onToggle={() => setSharingOpen(!sharingOpen)} />
             <button className="btn small" onClick={() => setEditing(true)}>Edit trip</button>
             <ConfirmButton label="Delete trip" onConfirm={handleDelete}>Delete trip</ConfirmButton>
           </div>
         </div>
       )}
+      {sharingOpen && !editing && <SharePanel trip={trip} onChange={reload} />}
       <ErrorMessage message={deleteError} />
 
       <div className="tabs" role="tablist">

@@ -80,3 +80,17 @@ def test_other_users_trip_is_404_everywhere(auth_client, other_client, trip):
 def test_lists_are_separate_per_user(auth_client, other_client, trip):
     assert len(auth_client.get("/api/trips").get_json()) == 1
     assert other_client.get("/api/trips").get_json() == []
+
+
+def test_shrinking_dates_is_blocked_when_items_would_fall_outside(auth_client, trip):
+    tid = trip["id"]
+    auth_client.post(f"/api/trips/{tid}/items", json={
+        "item_date": "2027-05-06", "title": "Sintra", "category": "activities"})
+    # trip is May 1-7; ending on May 4 would strand the May 6 item
+    res = auth_client.patch(f"/api/trips/{tid}", json={"end_date": "2027-05-04"})
+    assert res.status_code == 422
+    assert "Sintra" in res.get_json()["error"]
+    assert auth_client.get(f"/api/trips/{tid}").get_json()["end_date"] == "2027-05-07"  # unchanged
+    # extending, or shrinking without stranding anything, still works
+    assert auth_client.patch(f"/api/trips/{tid}", json={"end_date": "2027-05-10"}).status_code == 200
+    assert auth_client.patch(f"/api/trips/{tid}", json={"end_date": "2027-05-06"}).status_code == 200

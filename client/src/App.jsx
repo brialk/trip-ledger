@@ -5,6 +5,7 @@ import { ErrorMessage, Loading } from "./components/StatusMessage.jsx";
 import { useAuth } from "./context/AuthContext.jsx";
 import AuthForm from "./pages/AuthForm.jsx";
 import NotFound from "./pages/NotFound.jsx";
+import SharedTrip from "./pages/SharedTrip.jsx";
 import TripDetail from "./pages/TripDetail.jsx";
 import TripsPage from "./pages/TripsPage.jsx";
 
@@ -23,6 +24,7 @@ export default function App() {
           <Route path="/signup" element={<AuthForm mode="signup" />} />
           <Route path="/trips" element={<ProtectedRoute><TripsPage /></ProtectedRoute>} />
           <Route path="/trips/:tripId" element={<ProtectedRoute><TripDetail /></ProtectedRoute>} />
+          <Route path="/shared/:token" element={<SharedTrip />} />
           <Route path="*" element={<NotFound />} />
         </Routes>
       )}

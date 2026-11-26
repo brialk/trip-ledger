@@ -80,8 +80,6 @@ def update_trip(user, trip_id):
     if trip is None:
         return error("Trip not found.", 404)
     data = json_body()
-    # KNOWN ISSUE: shrinking the trip dates does not re-check existing itinerary items,
-    # so an item can end up outside the new date range. TODO(v2): validate or warn.
     # PATCH: start from the current values, overlay what was sent, re-validate all
     merged = {
         "title": trip.title, "destination": trip.destination,
@@ -89,7 +87,17 @@ def update_trip(user, trip_id):
         "budget_cents": trip.budget_cents, "currency": trip.currency, "notes": trip.notes,
     }
     merged.update({k: v for k, v in data.items() if k in merged})
-    for key, value in _clean_trip(merged).items():
+    clean = _clean_trip(merged)
+    # Changing the dates must not strand itinerary items outside the new range
+    outside = [i for i in trip.items if not (clean["start_date"] <= i.item_date <= clean["end_date"])]
+    if outside:
+        sample = ", ".join(f"{i.title} ({i.item_date})" for i in outside[:3])
+        more = f" and {len(outside) - 3} more" if len(outside) > 3 else ""
+        raise ValidationError(
+            f"These dates would leave {len(outside)} itinerary item(s) outside the trip: "
+            f"{sample}{more}. Move or delete them first."
+        )
+    for key, value in clean.items():
         setattr(trip, key, value)
     db.session.commit()
     return jsonify(trip.to_dict()), 200

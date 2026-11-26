@@ -1,21 +1,24 @@
 import { useState } from "react";
 import { api } from "../api.js";
-import { useLoad } from "../hooks.js";
+import { useLoad, useOptions } from "../hooks.js";
 import { formatDate, formatMoney, titleCase } from "../utils.js";
 import BudgetBar from "./BudgetBar.jsx";
 import ConfirmButton from "./ConfirmButton.jsx";
 import ExpenseForm from "./ExpenseForm.jsx";
-import { ComingSoon, Empty, ErrorMessage, Loading } from "./StatusMessage.jsx";
+import { Empty, ErrorMessage, Loading } from "./StatusMessage.jsx";
 
 export default function BudgetTab({ trip }) {
   const base = `/trips/${trip.id}`;
+  const { currencies } = useOptions();
+  const [convertTo, setConvertTo] = useState(""); // "" means: don't convert
   // Load the summary and the expense list together
   const { data, error, loading, reload } = useLoad(
     async () => {
-      const [summary, expenses] = await Promise.all([api.get(`${base}/summary`), api.get(`${base}/expenses`)]);
+      const query = convertTo ? `?convert_to=${convertTo}` : "";
+      const [summary, expenses] = await Promise.all([api.get(`${base}/summary${query}`), api.get(`${base}/expenses`)]);
       return { summary, expenses };
     },
-    [trip.id, trip.budget_cents]
+    [trip.id, trip.budget_cents, convertTo]
   );
   const [adding, setAdding] = useState(false);
   const [editingId, setEditingId] = useState(null);
@@ -38,7 +41,13 @@ export default function BudgetTab({ trip }) {
       <div className="row between">
         <h2>Budget</h2>
         <div className="row">
-          <ComingSoon>Convert currencies</ComingSoon>
+          <label className="check small-text">
+            Show also in
+            <select value={convertTo} onChange={(e) => setConvertTo(e.target.value)} aria-label="Show amounts also in another currency">
+              <option value="">(no conversion)</option>
+              {currencies.filter((c) => c !== trip.currency).map((c) => <option key={c}>{c}</option>)}
+            </select>
+          </label>
           {!adding && <button className="btn small primary" onClick={() => setAdding(true)}>+ Add expense</button>}
         </div>
       </div>
@@ -56,11 +65,26 @@ export default function BudgetTab({ trip }) {
               <strong className={s.over_budget ? "bad" : "good"}>{money(Math.abs(s.remaining_cents))}</strong>
             </div>
           </div>
+          {s.converted && (
+            <p className="muted small-text" data-testid="converted">
+              ≈ {formatMoney(s.converted.budget_cents, s.converted.currency)} budget ·{" "}
+              {formatMoney(s.converted.spent_cents, s.converted.currency)} spent ·{" "}
+              {formatMoney(Math.abs(s.converted.remaining_cents), s.converted.currency)}{" "}
+              {s.over_budget ? "over" : "left"} (1 {s.currency} = {s.converted.rate} {s.converted.currency}).{" "}
+              {s.converted.note}
+            </p>
+          )}
           <BudgetBar spent={s.spent_cents} budget={s.budget_cents} />
           {s.over_budget && <p className="bad small-text">You're over budget for this trip.</p>}
           <ul className="cats">
             {Object.entries(s.by_category).filter(([, v]) => v > 0).map(([cat, v]) => (
-              <li key={cat}><span>{titleCase(cat)}</span><span>{money(v)}</span></li>
+              <li key={cat}>
+                <span>{titleCase(cat)}</span>
+                <span>
+                  {money(v)}
+                  {s.converted && <span className="muted"> (≈ {formatMoney(s.converted.by_category[cat], s.converted.currency)})</span>}
+                </span>
+              </li>
             ))}
           </ul>
         </div>

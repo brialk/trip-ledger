@@ -15,12 +15,24 @@ export function setUnauthorizedHandler(fn) {
   onUnauthorized = fn;
 }
 
+// The security token (CSRF) the server gave us at login. Requests that change data
+// must send it back in a header, so another website can't trick the browser into
+// changing your data. AuthContext sets this.
+let csrfToken = null;
+export function setCsrfToken(token) {
+  csrfToken = token || null;
+}
+
 async function request(method, path, body) {
+  const headers = {};
+  if (body !== undefined) headers["Content-Type"] = "application/json";
+  if (method !== "GET" && csrfToken) headers["X-CSRF-Token"] = csrfToken;
+
   let res;
   try {
     res = await fetch(`/api${path}`, {
       method,
-      headers: body !== undefined ? { "Content-Type": "application/json" } : undefined,
+      headers,
       body: body !== undefined ? JSON.stringify(body) : undefined,
       credentials: "same-origin",
     });
@@ -52,6 +64,7 @@ async function request(method, path, body) {
 export const api = {
   get: (path) => request("GET", path),
   post: (path, body) => request("POST", path, body ?? {}),
+  put: (path, body) => request("PUT", path, body ?? {}),
   patch: (path, body) => request("PATCH", path, body ?? {}),
   del: (path) => request("DELETE", path),
 };

@@ -70,3 +70,52 @@ def test_session_for_deleted_user_is_cleared(client, app):
     db.session.delete(User.query.one())
     db.session.commit()
     assert client.get("/api/check_session").get_json() == {"user": None}
+
+
+# ---------------------------------------------------------------- rate limiting (v2)
+def wrong_login(client, username="bri"):
+    return client.post("/api/login", json={"username": username, "password": "wrong-password"})
+
+
+def test_too_many_wrong_passwords_locks_login_temporarily(client, app):
+    signup(client)
+    client.delete("/api/logout")
+    limiter = app.extensions["login_limiter"]
+    now = [1000.0]
+    limiter.clock = lambda: now[0]
+
+    for _ in range(5):
+        assert wrong_login(client).status_code == 401
+    res = wrong_login(client)
+    assert res.status_code == 429
+    assert "Too many" in res.get_json()["error"]
+    assert int(res.headers["Retry-After"]) > 0
+
+    # even the CORRECT password is refused during the lockout
+    ok = client.post("/api/login", json={"username": "bri", "password": "password123"})
+    assert ok.status_code == 429
+
+    now[0] += 15 * 60 + 5          # wait out the window
+    ok = client.post("/api/login", json={"username": "bri", "password": "password123"})
+    assert ok.status_code == 200
+
+
+def test_lockout_is_per_username_and_success_resets_count(client, app):
+    signup(client, "bri")
+    client.delete("/api/logout")
+    signup(client, "sam")
+    client.delete("/api/logout")
+    for _ in range(5):
+        wrong_login(client, "bri")
+    assert wrong_login(client, "bri").status_code == 429
+    # a different username from the same computer is not locked
+    assert client.post("/api/login", json={"username": "sam", "password": "password123"}).status_code == 200
+    client.delete("/api/logout")
+
+    # 4 misses then a success clears the counter, so 4 more misses are still allowed
+    for _ in range(4):
+        wrong_login(client, "sam")
+    assert client.post("/api/login", json={"username": "sam", "password": "password123"}).status_code == 200
+    client.delete("/api/logout")
+    for _ in range(4):
+        assert wrong_login(client, "sam").status_code == 401
